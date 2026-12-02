@@ -1,0 +1,183 @@
+﻿@* Столбчатая диаграмма на SVG. Используется для сна.
+   При наведении на столбец показывается подсказка. *@
+
+@using System.Globalization
+
+@if (Points.Count == 0)
+{
+    <p class="text-muted">Нет данных для построения графика.</p>
+}
+else
+{
+    <svg class="chart" viewBox="0 0 @Width @Height" role="img" aria-label="@Title"
+         @onmouseleave="() => hoverIndex = -1">
+
+        @* ВАЖНО: внутри циклов всё оборачиваем в <g>, иначе Razor примет SVG-тег <text> за свой служебный тег *@
+
+        @* Сетка и подписи оси Y *@
+        @for (int i = 0; i <= 4; i++)
+        {
+            double value = maxValue * i / 4;
+            double y = GetY(value);
+            <g>
+                <line x1="@F(PaddingLeft)" y1="@F(y)" x2="@F(Width - PaddingRight)" y2="@F(y)" class="chart-grid" />
+                <text x="@F(PaddingLeft - 8)" y="@F(y + 4)" text-anchor="end" class="chart-axis-text">@value.ToString("0.#")</text>
+            </g>
+        }
+
+        @* Столбцы *@
+        @for (int i = 0; i < Points.Count; i++)
+        {
+            int index = i;  // копия переменной цикла для лямбды
+            double x = GetBarX(i);
+            double y = GetY(Points[i].Value);
+            double barHeight = GetY(0) - y;
+            string opacity = "1";
+            if (hoverIndex >= 0 && hoverIndex != i)
+            {
+                opacity = "0.5";
+            }
+            <g>
+                @* Скругление только сверху, поэтому рисуем путь вместо простого прямоугольника *@
+                <path d="@GetBarPath(x, y, barHeight)" fill="@Color" opacity="@opacity" />
+
+                @if (ShowValues)
+                {
+                    <g>
+                        <text x="@F(x + barWidth / 2)" y="@F(y - 6)" text-anchor="middle" class="chart-value-text">@Points[i].Value.ToString("0.#")</text>
+                    </g>
+                }
+
+                @if (i % labelStep == 0 || i == Points.Count - 1)
+                {
+                    <g>
+                        <text x="@F(x + barWidth / 2)" y="@F(Height - PaddingBottom + 20)" text-anchor="middle" class="chart-axis-text">@Points[i].Label</text>
+                    </g>
+                }
+
+                @* Зона наведения шире и выше самого столбца *@
+                <rect x="@F(x - gap / 2)" y="@F(PaddingTop)" width="@F(barWidth + gap)" height="@F(Height - PaddingTop - PaddingBottom)"
+                      fill="transparent" @onmouseover="() => hoverIndex = index" />
+            </g>
+        }
+
+        @* Линии нормы *@
+        @foreach (double norm in NormLines)
+        {
+            <g pointer-events="none">
+                <line x1="@F(PaddingLeft)" y1="@F(GetY(norm))" x2="@F(Width - PaddingRight)" y2="@F(GetY(norm))" class="chart-norm" />
+                <text x="@F(Width - PaddingRight)" y="@F(GetY(norm) - 4)" text-anchor="end" class="chart-norm-text">норма @norm</text>
+            </g>
+        }
+
+        @* Подсказка *@
+        @if (hoverIndex >= 0)
+        {
+            double boxWidth = 170;
+            double boxX = GetBarX(hoverIndex) + barWidth + 8;
+            if (boxX + boxWidth > Width - PaddingRight)
+            {
+                boxX = GetBarX(hoverIndex) - boxWidth - 8;
+            }
+            double boxY = PaddingTop + 4;
+
+            <g pointer-events="none">
+                <rect x="@F(boxX)" y="@F(boxY)" width="@F(boxWidth)" height="46" rx="6" class="chart-tooltip" />
+                <text x="@F(boxX + 10)" y="@F(boxY + 18)" class="chart-tooltip-title">@Points[hoverIndex].Tooltip</text>
+                <text x="@F(boxX + 10)" y="@F(boxY + 36)" class="chart-tooltip-text">@Points[hoverIndex].Value.ToString("0.#") @Unit</text>
+            </g>
+        }
+    </svg>
+}
+
+@code {
+    [Parameter] public List<ChartPoint> Points { get; set; } = new List<ChartPoint>();
+    [Parameter] public List<double> NormLines { get; set; } = new List<double>();
+    [Parameter] public string Color { get; set; } = "#257de0";
+    [Parameter] public string Unit { get; set; } = "";
+    [Parameter] public string Title { get; set; } = "Диаграмма";
+    [Parameter] public bool ShowValues { get; set; }
+
+    private const double Width = 760;
+    private const double Height = 320;
+    private const double PaddingLeft = 50;
+    private const double PaddingRight = 20;
+    private const double PaddingTop = 20;
+    private const double PaddingBottom = 40;
+
+    private double maxValue;
+    private double barWidth;
+    private double gap;
+    private int labelStep = 1;
+    private int hoverIndex = -1;
+
+    protected override void OnParametersSet()
+    {
+        hoverIndex = -1;
+        if (Points.Count == 0)
+        {
+            return;
+        }
+
+        // Столбцы всегда начинаются с нуля, поэтому ищем только максимум
+        maxValue = 0;
+        foreach (ChartPoint point in Points)
+        {
+            if (point.Value > maxValue) maxValue = point.Value;
+        }
+        foreach (double norm in NormLines)
+        {
+            if (norm > maxValue) maxValue = norm;
+        }
+        maxValue = Math.Ceiling(maxValue * 1.15);
+        if (maxValue == 0)
+        {
+            maxValue = 1;
+        }
+
+        // Ширина одного "слота" делится на столбец и промежуток
+        double plotWidth = Width - PaddingLeft - PaddingRight;
+        double slot = plotWidth / Points.Count;
+        barWidth = slot * 0.7;
+        if (barWidth > 48)
+        {
+            barWidth = 48;
+        }
+        gap = slot - barWidth;
+
+        labelStep = Points.Count / 8 + 1;
+    }
+
+    private double GetBarX(int index)
+    {
+        double plotWidth = Width - PaddingLeft - PaddingRight;
+        double slot = plotWidth / Points.Count;
+        return PaddingLeft + index * slot + (slot - barWidth) / 2;
+    }
+
+    private double GetY(double value)
+    {
+        double plotHeight = Height - PaddingTop - PaddingBottom;
+        return PaddingTop + plotHeight - value / maxValue * plotHeight;
+    }
+
+    // Путь столбца со скруглёнными верхними углами (радиус 4)
+    private string GetBarPath(double x, double y, double height)
+    {
+        double r = 4;
+        if (height < r) r = height;
+        if (barWidth / 2 < r) r = barWidth / 2;
+        double bottom = y + height;
+        return "M" + F(x) + "," + F(bottom)
+            + " L" + F(x) + "," + F(y + r)
+            + " Q" + F(x) + "," + F(y) + " " + F(x + r) + "," + F(y)
+            + " L" + F(x + barWidth - r) + "," + F(y)
+            + " Q" + F(x + barWidth) + "," + F(y) + " " + F(x + barWidth) + "," + F(y + r)
+            + " L" + F(x + barWidth) + "," + F(bottom) + " Z";
+    }
+
+    private string F(double value)
+    {
+        return value.ToString("0.##", CultureInfo.InvariantCulture);
+    }
+}

@@ -1,0 +1,35 @@
+﻿@* Одна строка таблицы статистики на странице "Анализ" *@
+
+<tr>
+    <td><strong>@Name</strong></td>
+    @if (Stats.HasData)
+    {
+        <td>@Stats.Count</td>
+        <td>@Stats.Average.ToString("0.#") @Unit</td>
+        <td>@Stats.Min.ToString("0.#")</td>
+        <td>@Stats.Max.ToString("0.#")</td>
+        <td>@Stats.Last.ToString("0.#")</td>
+        <td>@GetChangeText()</td>
+    }
+    else
+    {
+        <td colspan="6" class="text-muted">нет данных</td>
+    }
+</tr>
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public string Unit { get; set; } = "";
+    [Parameter] public MetricStatistics Stats { get; set; } = new MetricStatistics();
+
+    // Изменение со знаком: "+1.5", "-0.3" или "0"
+    private string GetChangeText()
+    {
+        double change = Math.Round(Stats.Change, 1);
+        if (change > 0)
+        {
+            return "+" + change.ToString("0.#");
+        }
+        return change.ToString("0.#");
+    }
+}

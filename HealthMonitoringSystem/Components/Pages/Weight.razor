@@ -1,0 +1,150 @@
+﻿@page "/weight"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject IHealthService HealthService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Вес</PageTitle>
+
+<h1>Вес</h1>
+<p class="text-muted">Записывайте вес регулярно, лучше в одно и то же время, например утром.</p>
+
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">Новое измерение</h5>
+
+                <EditForm Model="newRecord" OnValidSubmit="SaveAsync">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label class="form-label">Дата и время</label>
+                        <InputDate Type="InputDateType.DateTimeLocal" @bind-Value="newRecord.Date" class="form-control" />
+                        <ValidationMessage For="() => newRecord.Date" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Вес, кг</label>
+                        <InputNumber @bind-Value="newRecord.Weight" class="form-control" step="0.1" />
+                        <ValidationMessage For="() => newRecord.Weight" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Комментарий</label>
+                        <InputText @bind-Value="newRecord.Note" class="form-control" placeholder="необязательно" />
+                        <ValidationMessage For="() => newRecord.Note" />
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100">Сохранить</button>
+                </EditForm>
+
+                @if (message != "")
+                {
+                    <div class="alert alert-success mt-3 mb-0">@message</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">История измерений</h5>
+
+                @if (records.Count == 0)
+                {
+                    <p class="text-muted mb-0">Записей пока нет.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Дата</th>
+                                    <th>Вес, кг</th>
+                                    <th>Изменение</th>
+                                    <th>Комментарий</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = records.Count - 1; i >= 0; i--)
+                                {
+                                    WeightRecord record = records[i];
+                                    string changeText = "—";
+                                    if (i > 0)
+                                    {
+                                        double change = Math.Round(record.Weight - records[i - 1].Weight, 1);
+                                        if (change > 0)
+                                        {
+                                            changeText = "+" + change.ToString("0.#");
+                                        }
+                                        else
+                                        {
+                                            changeText = change.ToString("0.#");
+                                        }
+                                    }
+                                    <tr>
+                                        <td>@record.Date.ToString("dd.MM.yyyy HH:mm")</td>
+                                        <td><strong>@record.Weight.ToString("0.#")</strong></td>
+                                        <td>@changeText</td>
+                                        <td>@record.Note</td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(record.Id)">Удалить</button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string userId = "";
+    private List<WeightRecord> records = new List<WeightRecord>();
+    private WeightRecord newRecord = new WeightRecord();
+    private string message = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+        await LoadRecordsAsync();
+        if (records.Count > 0)
+        {
+            newRecord.Weight = records[records.Count - 1].Weight;
+        }
+    }
+
+    private async Task LoadRecordsAsync()
+    {
+        records = await HealthService.GetWeightRecordsAsync(userId, DateTime.MinValue);
+    }
+
+    private async Task SaveAsync()
+    {
+        newRecord.UserId = userId;
+        await HealthService.AddWeightRecordAsync(newRecord);
+        message = "Измерение сохранено.";
+
+        double lastWeight = newRecord.Weight;
+        newRecord = new WeightRecord();
+        newRecord.Weight = lastWeight;
+
+        await LoadRecordsAsync();
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        await HealthService.DeleteWeightRecordAsync(id, userId);
+        message = "";
+        await LoadRecordsAsync();
+    }
+}

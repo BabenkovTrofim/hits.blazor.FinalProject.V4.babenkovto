@@ -1,0 +1,94 @@
+﻿@page "/"
+@inject IHealthService HealthService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Система мониторинга здоровья</PageTitle>
+
+<div class="hero mb-4">
+    <h1>Система мониторинга здоровья</h1>
+    <p class="lead mb-0">Записывайте вес, давление, пульс и сон, смотрите статистику и графики изменений.</p>
+</div>
+
+@if (!isAuthenticated)
+{
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <h5 class="card-title">Начните отслеживать здоровье</h5>
+            <p>Чтобы вести дневник показателей, войдите в систему или зарегистрируйтесь. Ваши данные видны только вам.</p>
+            <a class="btn btn-primary me-2" href="Account/Login">Войти</a>
+            <a class="btn btn-outline-primary" href="Account/Register">Регистрация</a>
+        </div>
+    </div>
+}
+else if (summary != null)
+{
+    <h4 class="mb-3">Последние показатели</h4>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <a class="metric-card" href="weight">
+                <div class="stat-label">Вес</div>
+                @if (summary.Weight.HasData)
+                {
+                    <div class="stat-value">@summary.Weight.Last.ToString("0.#") <small>кг</small></div>
+                }
+                else
+                {
+                    <div class="text-muted">нет данных</div>
+                }
+                <div class="small mt-2">Добавить измерение →</div>
+            </a>
+        </div>
+        <div class="col-md-4">
+            <a class="metric-card" href="pressure">
+                <div class="stat-label">Давление / пульс</div>
+                @if (summary.Systolic.HasData)
+                {
+                    <div class="stat-value">@summary.Systolic.Last/@summary.Diastolic.Last <small>@summary.Pulse.Last уд/мин</small></div>
+                }
+                else
+                {
+                    <div class="text-muted">нет данных</div>
+                }
+                <div class="small mt-2">Добавить измерение →</div>
+            </a>
+        </div>
+        <div class="col-md-4">
+            <a class="metric-card" href="sleep">
+                <div class="stat-label">Сон</div>
+                @if (summary.SleepHours.HasData)
+                {
+                    <div class="stat-value">@summary.SleepHours.Last.ToString("0.#") <small>ч</small></div>
+                }
+                else
+                {
+                    <div class="text-muted">нет данных</div>
+                }
+                <div class="small mt-2">Добавить запись →</div>
+            </a>
+        </div>
+    </div>
+
+    <div class="d-flex gap-2">
+        <a class="btn btn-primary" href="analysis">Анализ показателей</a>
+        <a class="btn btn-outline-primary" href="reports">Отчёты и графики</a>
+    </div>
+}
+
+@code {
+    private bool isAuthenticated = false;
+    private HealthSummary? summary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState state = await AuthStateProvider.GetAuthenticationStateAsync();
+
+        if (state.User.Identity != null && state.User.Identity.IsAuthenticated)
+        {
+            isAuthenticated = true;
+            string userId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+            summary = await HealthService.GetSummaryAsync(userId, DateTime.MinValue);
+        }
+    }
+}

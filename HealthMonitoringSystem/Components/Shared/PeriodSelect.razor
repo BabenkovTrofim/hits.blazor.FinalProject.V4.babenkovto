@@ -1,0 +1,32 @@
+﻿@* Выпадающий список для выбора периода. Значение — количество дней (0 = за всё время). *@
+
+<select class="form-select" value="@Days" @onchange="OnChangedAsync">
+    <option value="7">Последние 7 дней</option>
+    <option value="30">Последние 30 дней</option>
+    <option value="90">Последние 3 месяца</option>
+    <option value="365">Последний год</option>
+    <option value="0">За всё время</option>
+</select>
+
+@code {
+    [Parameter] public int Days { get; set; }
+
+    // Событие, которое сообщает странице о выборе нового периода
+    [Parameter] public EventCallback<int> DaysChanged { get; set; }
+
+    private async Task OnChangedAsync(ChangeEventArgs e)
+    {
+        int days = int.Parse(e.Value?.ToString() ?? "0");
+        await DaysChanged.InvokeAsync(days);
+    }
+
+    // Переводит количество дней в дату начала периода
+    public static DateTime GetFromDate(int days)
+    {
+        if (days == 0)
+        {
+            return DateTime.MinValue;
+        }
+        return DateTime.Today.AddDays(-days + 1);
+    }
+}

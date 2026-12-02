@@ -1,0 +1,111 @@
+﻿@page "/analysis"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject IHealthService HealthService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Анализ</PageTitle>
+
+<h1>Анализ показателей</h1>
+
+<div class="row mb-4">
+    <div class="col-md-4">
+        <label class="form-label">Период</label>
+        <PeriodSelect Days="periodDays" DaysChanged="OnPeriodChangedAsync" />
+    </div>
+</div>
+
+@if (summary == null)
+{
+    <p>Загрузка...</p>
+}
+else
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5 class="card-title">Выводы</h5>
+            <ul class="mb-0">
+                @foreach (string conclusion in summary.Conclusions)
+                {
+                    <li>@conclusion</li>
+                }
+            </ul>
+            <p class="small text-muted mt-2 mb-0">Анализ носит информационный характер и не заменяет консультацию врача.</p>
+        </div>
+    </div>
+
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5 class="card-title">Статистика</h5>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Показатель</th>
+                            <th>Измерений</th>
+                            <th>Среднее</th>
+                            <th>Мин.</th>
+                            <th>Макс.</th>
+                            <th>Последнее</th>
+                            <th>Изменение</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <StatisticsRow Name="Вес" Unit="кг" Stats="summary.Weight" />
+                        <StatisticsRow Name="Верхнее давление" Unit="мм рт. ст." Stats="summary.Systolic" />
+                        <StatisticsRow Name="Нижнее давление" Unit="мм рт. ст." Stats="summary.Diastolic" />
+                        <StatisticsRow Name="Пульс" Unit="уд/мин" Stats="summary.Pulse" />
+                        <StatisticsRow Name="Сон" Unit="ч" Stats="summary.SleepHours" />
+                        <StatisticsRow Name="Качество сна" Unit="из 5" Stats="summary.SleepQuality" />
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <h5 class="card-title">Давление по категориям</h5>
+
+            @if (summary.Systolic.Count == 0)
+            {
+                <p class="text-muted mb-0">Нет измерений давления за этот период.</p>
+            }
+            else
+            {
+                <CategoryBar Name="Пониженное" Count="summary.PressureLowCount" Total="summary.Systolic.Count" CssClass="bg-info" />
+                <CategoryBar Name="Нормальное" Count="summary.PressureNormalCount" Total="summary.Systolic.Count" CssClass="bg-success" />
+                <CategoryBar Name="Повышенное" Count="summary.PressureElevatedCount" Total="summary.Systolic.Count" CssClass="bg-warning" />
+                <CategoryBar Name="Высокое" Count="summary.PressureHighCount" Total="summary.Systolic.Count" CssClass="bg-danger" />
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private string userId = "";
+    private int periodDays = 30;
+    private HealthSummary? summary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+        await LoadAsync();
+    }
+
+    private async Task OnPeriodChangedAsync(int days)
+    {
+        periodDays = days;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        DateTime fromDate = PeriodSelect.GetFromDate(periodDays);
+        summary = await HealthService.GetSummaryAsync(userId, fromDate);
+    }
+}

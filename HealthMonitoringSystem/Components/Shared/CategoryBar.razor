@@ -1,0 +1,27 @@
+﻿@* Горизонтальная полоска с долей измерений в категории *@
+
+<div class="mb-3">
+    <div class="d-flex justify-content-between small mb-1">
+        <span>@Name</span>
+        <span>@Count из @Total (@GetPercent()%)</span>
+    </div>
+    <div class="progress" style="height: 10px;">
+        <div class="progress-bar @CssClass" style="width: @GetPercent()%"></div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public int Count { get; set; }
+    [Parameter] public int Total { get; set; }
+    [Parameter] public string CssClass { get; set; } = "bg-primary";
+
+    private int GetPercent()
+    {
+        if (Total == 0)
+        {
+            return 0;
+        }
+        return (int)Math.Round(Count * 100.0 / Total);
+    }
+}

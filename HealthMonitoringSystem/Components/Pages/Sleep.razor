@@ -1,0 +1,145 @@
+﻿@page "/sleep"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject IHealthService HealthService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Сон</PageTitle>
+
+<h1>Сон</h1>
+<p class="text-muted">Взрослому человеку рекомендуется спать 7–9 часов в сутки.</p>
+
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">Новая запись</h5>
+
+                <EditForm Model="newRecord" OnValidSubmit="SaveAsync">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label class="form-label">Дата (утро после сна)</label>
+                        <InputDate @bind-Value="newRecord.Date" class="form-control" />
+                        <ValidationMessage For="() => newRecord.Date" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Продолжительность, часов</label>
+                        <InputNumber @bind-Value="newRecord.Hours" class="form-control" step="0.5" />
+                        <ValidationMessage For="() => newRecord.Hours" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Качество сна</label>
+                        <InputSelect @bind-Value="newRecord.Quality" class="form-select">
+                            <option value="1">1 — очень плохо</option>
+                            <option value="2">2 — плохо</option>
+                            <option value="3">3 — нормально</option>
+                            <option value="4">4 — хорошо</option>
+                            <option value="5">5 — отлично</option>
+                        </InputSelect>
+                        <ValidationMessage For="() => newRecord.Quality" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Комментарий</label>
+                        <InputText @bind-Value="newRecord.Note" class="form-control" placeholder="необязательно" />
+                        <ValidationMessage For="() => newRecord.Note" />
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100">Сохранить</button>
+                </EditForm>
+
+                @if (message != "")
+                {
+                    <div class="alert alert-success mt-3 mb-0">@message</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-8">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">История сна</h5>
+
+                @if (records.Count == 0)
+                {
+                    <p class="text-muted mb-0">Записей пока нет.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Дата</th>
+                                    <th>Часов</th>
+                                    <th>Оценка</th>
+                                    <th>Качество</th>
+                                    <th>Комментарий</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (int i = records.Count - 1; i >= 0; i--)
+                                {
+                                    SleepRecord record = records[i];
+                                    <tr>
+                                        <td>@record.Date.ToString("dd.MM.yyyy")</td>
+                                        <td><strong>@record.Hours.ToString("0.#")</strong></td>
+                                        <td><span class="badge @record.GetStatusCssClass()">@record.GetStatus()</span></td>
+                                        <td>@record.Quality из 5</td>
+                                        <td>@record.Note</td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(record.Id)">Удалить</button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string userId = "";
+    private List<SleepRecord> records = new List<SleepRecord>();
+    private SleepRecord newRecord = new SleepRecord();
+    private string message = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+        newRecord.Date = DateTime.Today;
+        await LoadRecordsAsync();
+    }
+
+    private async Task LoadRecordsAsync()
+    {
+        records = await HealthService.GetSleepRecordsAsync(userId, DateTime.MinValue);
+    }
+
+    private async Task SaveAsync()
+    {
+        newRecord.UserId = userId;
+        await HealthService.AddSleepRecordAsync(newRecord);
+        message = "Запись сохранена.";
+        newRecord = new SleepRecord();
+        newRecord.Date = DateTime.Today;
+        await LoadRecordsAsync();
+    }
+
+    private async Task DeleteAsync(int id)
+    {
+        await HealthService.DeleteSleepRecordAsync(id, userId);
+        message = "";
+        await LoadRecordsAsync();
+    }
+}

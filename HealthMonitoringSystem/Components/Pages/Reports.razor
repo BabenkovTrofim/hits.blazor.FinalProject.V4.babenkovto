@@ -1,0 +1,306 @@
+﻿@page "/reports"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@inject IHealthService HealthService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Отчёты</PageTitle>
+
+<h1>Отчёты и графики</h1>
+
+@*выбор метрика итд*@
+<div class="card shadow-sm mb-4 no-print">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Показатель</label>
+                <select class="form-select" value="@metric" @onchange="OnMetricChangedAsync">
+                    <option value="weight">Вес</option>
+                    <option value="pressure">Давление</option>
+                    <option value="pulse">Пульс</option>
+                    <option value="sleep">Сон</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Период</label>
+                <PeriodSelect Days="periodDays" DaysChanged="OnPeriodChangedAsync" />
+            </div>
+            <div class="col-md-4">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="showValues" @bind="showValues" />
+                    <label class="form-check-label" for="showValues">Подписать значения на графике</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="showNorm" @bind="showNorm" />
+                    <label class="form-check-label" for="showNorm">Показать линии нормы</label>
+                </div>
+            </div>
+            <div class="col-md-2 text-md-end">
+                <button class="btn btn-outline-secondary w-100" onclick="window.print()">Печать</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@*график*@
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <h5 class="card-title">@chartTitle</h5>
+        <p class="small text-muted">Период: @GetPeriodText(). Наведите курсор на график, чтобы увидеть значения.</p>
+
+        @if (metric == "sleep")
+        {
+            <BarChart Points="sleepPoints" NormLines="GetNormLines()" Unit="@unit" Title="@chartTitle" ShowValues="showValues" />
+        }
+        else
+        {
+            <LineChart Series="series" NormLines="GetNormLines()" Unit="@unit" Title="@chartTitle" ShowValues="showValues" />
+        }
+    </div>
+</div>
+
+@*плитки*@
+@if (stats.HasData)
+{
+    if (metric == "pressure")
+    {
+        <p class="small text-muted mb-2">Сводка по верхнему давлению:</p>
+    }
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="stat-tile">
+                <div class="stat-label">Среднее</div>
+                <div class="stat-value">@stats.Average.ToString("0.#") <small>@unit</small></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-tile">
+                <div class="stat-label">Минимум</div>
+                <div class="stat-value">@stats.Min.ToString("0.#") <small>@unit</small></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-tile">
+                <div class="stat-label">Максимум</div>
+                <div class="stat-value">@stats.Max.ToString("0.#") <small>@unit</small></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="stat-tile">
+                <div class="stat-label">Измерений</div>
+                <div class="stat-value">@stats.Count</div>
+            </div>
+        </div>
+    </div>
+}
+
+@* табличка*@
+@if (tableRows.Count > 0)
+{
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <h5 class="card-title">Данные отчёта</h5>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr>
+                            <th>Дата</th>
+                            <th>Значение</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (string[] row in tableRows)
+                        {
+                            <tr>
+                                <td>@row[0]</td>
+                                <td>@row[1]</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const string BlueColor = "#257de0";
+    private const string OrangeColor = "#f47230";
+
+    private string userId = "";
+
+
+    private string metric = "weight";
+    private int periodDays = 30;
+    private bool showValues = false;
+    private bool showNorm = true;
+
+
+    private string chartTitle = "";
+    private string unit = "";
+    private List<ChartSeries> series = new List<ChartSeries>();
+    private List<ChartPoint> sleepPoints = new List<ChartPoint>();
+    private MetricStatistics stats = new MetricStatistics();
+    private List<string[]> tableRows = new List<string[]>();  
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthenticationState state = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+
+        await LoadAsync();
+    }
+
+    private async Task OnMetricChangedAsync(ChangeEventArgs e)
+    {
+        metric = e.Value?.ToString() ?? "weight";
+        await LoadAsync();
+    }
+
+    private async Task OnPeriodChangedAsync(int days)
+    {
+        periodDays = days;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        DateTime fromDate = PeriodSelect.GetFromDate(periodDays);
+
+        series = new List<ChartSeries>();
+        sleepPoints = new List<ChartPoint>();
+        tableRows = new List<string[]>();
+        List<double> values = new List<double>();
+
+        if (metric == "weight")
+        {
+            chartTitle = "Динамика веса";
+            unit = "кг";
+
+            ChartSeries weightSeries = new ChartSeries();
+            weightSeries.Name = "Вес";
+            weightSeries.Color = BlueColor;
+
+            List<WeightRecord> records = await HealthService.GetWeightRecordsAsync(userId, fromDate);
+            foreach (WeightRecord record in records)
+            {
+                weightSeries.Points.Add(CreatePoint(record.Date, record.Weight, true));
+                values.Add(record.Weight);
+                tableRows.Add(new string[] { record.Date.ToString("dd.MM.yyyy HH:mm"), record.Weight.ToString("0.#") + " кг" });
+            }
+            series.Add(weightSeries);
+        }
+        else if (metric == "pressure")
+        {
+            chartTitle = "Артериальное давление";
+            unit = "мм рт. ст.";
+
+            ChartSeries systolicSeries = new ChartSeries();
+            systolicSeries.Name = "Верхнее";
+            systolicSeries.Color = BlueColor;
+
+            ChartSeries diastolicSeries = new ChartSeries();
+            diastolicSeries.Name = "Нижнее";
+            diastolicSeries.Color = OrangeColor;
+
+            List<BloodPressureRecord> records = await HealthService.GetPressureRecordsAsync(userId, fromDate);
+            foreach (BloodPressureRecord record in records)
+            {
+                systolicSeries.Points.Add(CreatePoint(record.Date, record.Systolic, true));
+                diastolicSeries.Points.Add(CreatePoint(record.Date, record.Diastolic, true));
+                values.Add(record.Systolic);
+                tableRows.Add(new string[] { record.Date.ToString("dd.MM.yyyy HH:mm"),
+                    record.Systolic + "/" + record.Diastolic + " (" + record.GetStatus().ToLower() + ")" });
+            }
+            series.Add(systolicSeries);
+            series.Add(diastolicSeries);
+        }
+        else if (metric == "pulse")
+        {
+            chartTitle = "Пульс";
+            unit = "уд/мин";
+
+            ChartSeries pulseSeries = new ChartSeries();
+            pulseSeries.Name = "Пульс";
+            pulseSeries.Color = BlueColor;
+
+            List<BloodPressureRecord> records = await HealthService.GetPressureRecordsAsync(userId, fromDate);
+            foreach (BloodPressureRecord record in records)
+            {
+                pulseSeries.Points.Add(CreatePoint(record.Date, record.Pulse, true));
+                values.Add(record.Pulse);
+                tableRows.Add(new string[] { record.Date.ToString("dd.MM.yyyy HH:mm"), record.Pulse + " уд/мин" });
+            }
+            series.Add(pulseSeries);
+        }
+        else if (metric == "sleep")
+        {
+            chartTitle = "Продолжительность сна";
+            unit = "ч";
+
+            List<SleepRecord> records = await HealthService.GetSleepRecordsAsync(userId, fromDate);
+            foreach (SleepRecord record in records)
+            {
+                sleepPoints.Add(CreatePoint(record.Date, record.Hours, false));
+                values.Add(record.Hours);
+                tableRows.Add(new string[] { record.Date.ToString("dd.MM.yyyy"),
+                    record.Hours.ToString("0.#") + " ч, качество " + record.Quality + " из 5" });
+            }
+        }
+
+        stats = HealthService.CalculateStatistics(values);
+
+        tableRows.Reverse();
+    }
+
+    //точки
+    private ChartPoint CreatePoint(DateTime date, double value, bool withTime)
+    {
+        ChartPoint point = new ChartPoint();
+        point.Label = date.ToString("dd.MM");
+        point.Value = value;
+        if (withTime)
+        {
+            point.Tooltip = date.ToString("dd.MM.yyyy HH:mm");
+        }
+        else
+        {
+            point.Tooltip = date.ToString("dd.MM.yyyy");
+        }
+        return point;
+    }
+
+    private List<double> GetNormLines()
+    {
+        List<double> lines = new List<double>();
+        if (!showNorm)
+        {
+            return lines;
+        }
+
+        if (metric == "pressure")
+        {
+            lines.Add(140);  
+            lines.Add(90);   
+        }
+        else if (metric == "pulse")
+        {
+            lines.Add(60);
+            lines.Add(100);
+        }
+        else if (metric == "sleep")
+        {
+            lines.Add(7);
+        }
+        return lines;
+    }
+
+    private string GetPeriodText()
+    {
+        if (periodDays == 0)
+        {
+            return "за всё время";
+        }
+        return "последние " + periodDays + " дн.";
+    }
+}
